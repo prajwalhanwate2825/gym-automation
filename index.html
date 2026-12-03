@@ -1,0 +1,121 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>GymFlow - Management</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#10131c;color:#fff;font-family:Arial,sans-serif}
+header{padding:20px;background:#191e2b;display:flex;justify-content:space-between;align-items:center}
+.logo{font-size:23px;font-weight:bold;color:#57e6a1}
+main{padding:20px;max-width:1100px;margin:auto}
+h2{margin-top:25px}
+.stats{display:grid;grid-template-columns:repeat(2,1fr);gap:12px}
+.card{background:#1b2231;padding:18px;border-radius:13px;border:1px solid #30394b}
+.card small{color:#aab5c7}
+.number{font-size:27px;font-weight:bold;margin-top:12px}
+.green{color:#57e6a1}
+.orange{color:#ffbb62}
+form{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+input,select{width:100%;padding:13px;background:#111827;color:white;border:1px solid #39465a;border-radius:8px}
+button{padding:13px;background:#57e6a1;border:0;border-radius:8px;font-weight:bold;cursor:pointer}
+form button{grid-column:1/-1}
+.member{background:#1b2231;margin-top:10px;padding:14px;border-radius:10px;display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap}
+.tag{color:#57e6a1;font-size:12px}
+.empty{color:#9ca3af;padding:20px;text-align:center}
+@media(min-width:650px){.stats{grid-template-columns:repeat(4,1fr)}}
+@media(max-width:480px){form{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<header>
+<div class="logo">GYMFLOW</div>
+<div>Owner Dashboard</div>
+</header>
+<main>
+<h2>Gym Overview</h2>
+<div class="stats">
+<div class="card"><small>Total Members</small><div class="number" id="total">0</div></div>
+<div class="card"><small>Active Members</small><div class="number green" id="active">0</div></div>
+<div class="card"><small>Expired Members</small><div class="number orange" id="expired">0</div></div>
+<div class="card"><small>Pending Fees</small><div class="number" id="pending">0</div></div>
+</div>
+
+<h2>Add New Member</h2>
+<div class="card">
+<form id="memberForm">
+<input id="name" placeholder="Member Name" required>
+<input id="phone" placeholder="Mobile Number" type="tel" required>
+<select id="plan">
+<option value="1">1 Month</option>
+<option value="3">3 Months</option>
+<option value="6">6 Months</option>
+<option value="12">12 Months</option>
+</select>
+<select id="payment">
+<option value="PAID">Paid</option>
+<option value="PENDING">Pending</option>
+</select>
+<button type="submit">+ Add Member</button>
+</form>
+</div>
+
+<h2>Member Records</h2>
+<div id="members"><div class="empty">No members added yet.</div></div>
+</main>
+<script>
+let members=JSON.parse(localStorage.getItem("gym_members")||"[]");
+
+function render(){
+let now=new Date();
+let active=members.filter(m=>new Date(m.expiry)>=now).length;
+let expired=members.length-active;
+document.getElementById("total").textContent=members.length;
+document.getElementById("active").textContent=active;
+document.getElementById("expired").textContent=expired;
+document.getElementById("pending").textContent=members.filter(m=>m.payment==="PENDING").length;
+let area=document.getElementById("members");
+area.innerHTML="";
+if(!members.length){area.innerHTML='<div class="empty">No members added yet.</div>';return;}
+members.forEach((m,i)=>{
+let div=document.createElement("div");
+div.className="member";
+let info=document.createElement("div");
+let title=document.createElement("b");
+title.textContent=m.name;
+let details=document.createElement("div");
+details.textContent=m.phone+" | Expiry: "+m.expiry;
+let status=document.createElement("div");
+status.className="tag";
+status.textContent=m.payment;
+info.append(title,details,status);
+let del=document.createElement("button");
+del.textContent="Delete";
+del.onclick=()=>{members.splice(i,1);save();};
+div.append(info,del);
+area.append(div);
+});
+}
+function save(){
+localStorage.setItem("gym_members",JSON.stringify(members));
+render();
+}
+document.getElementById("memberForm").addEventListener("submit",e=>{
+e.preventDefault();
+let expiry=new Date();
+expiry.setMonth(expiry.getMonth()+Number(document.getElementById("plan").value));
+members.push({
+name:document.getElementById("name").value.trim(),
+phone:document.getElementById("phone").value.trim(),
+expiry:expiry.toISOString().slice(0,10),
+payment:document.getElementById("payment").value
+});
+save();
+e.target.reset();
+});
+render();
+</script>
+</body>
+</html>
