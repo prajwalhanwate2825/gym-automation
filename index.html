@@ -1,4 +1,3 @@
-
 <!DOCTYPE html>
 <html lang="en">
 <head>
@@ -34,6 +33,8 @@ th{color:#55d6a5}
 .muted{color:#aab4c6;font-size:13px}
 #message{color:#ffd27d;margin:10px 0}
 .actions{display:flex;gap:7px;flex-wrap:wrap}
+.preview{background:#222b3b;padding:12px;border-radius:8px;margin:5px 0 15px;color:#c2cada;font-size:14px}
+.preview strong{color:#55d6a5}
 @media(max-width:600px){main{padding:12px}header{padding:15px}.card{padding:14px}}
 </style>
 </head>
@@ -86,11 +87,13 @@ th{color:#55d6a5}
   <div class="card" style="margin-top:18px">
    <h3 id="formTitle">Add New Member</h3>
    <input type="hidden" id="editId">
+
    <div class="grid">
     <div><label>Full Name *</label><input id="memberName" placeholder="Member name"></div>
     <div><label>Mobile Number</label><input id="mobile" type="tel" placeholder="Mobile number"></div>
     <div><label>Address</label><input id="address" placeholder="Full address"></div>
-    <div><label>Membership Plan</label>
+    <div>
+     <label>Membership Plan</label>
      <select id="plan">
       <option value="1">1 Month</option>
       <option value="3">3 Months</option>
@@ -100,18 +103,27 @@ th{color:#55d6a5}
     </div>
     <div><label>Joining Date</label><input id="joiningDate" type="date"></div>
     <div><label>Expiry Date</label><input id="expiryDate" type="date"></div>
-    <div><label>Monthly Fees (₹)</label><input id="monthlyFees" type="number" min="0" placeholder="0"></div>
-    <div><label>Payment Amount (₹)</label><input id="paymentAmount" type="number" min="0" placeholder="0"></div>
+    <div><label>Total Membership Fees (₹)</label><input id="monthlyFees" type="number" min="0" placeholder="Total plan fees"></div>
+    <div><label>Payment Amount (₹)</label><input id="paymentAmount" type="number" min="0" placeholder="Amount paid"></div>
     <div><label>Payment Date</label><input id="paymentDate" type="date"></div>
-    <div><label>Payment Status</label>
-     <select id="paymentStatus">
-      <option value="PAID">Paid</option>
-      <option value="PENDING">Pending</option>
+    <div>
+     <label>Payment Status</label>
+     <select id="paymentStatus" disabled>
+      <option value="PAID">PAID</option>
+      <option value="PENDING">PENDING</option>
      </select>
     </div>
    </div>
+
+   <div class="preview">
+    Total Fees: ₹<strong id="previewTotal">0</strong><br><br>
+    Paid: ₹<strong id="previewPaid">0</strong><br><br>
+    Remaining Balance: ₹<strong id="previewBalance">0</strong>
+   </div>
+
    <label>Notes / Remarks</label>
    <textarea id="notes" rows="2" placeholder="Additional details"></textarea>
+
    <div class="actions">
     <button onclick="saveMember()">Save Member</button>
     <button class="secondary" onclick="resetForm()">Cancel</button>
@@ -150,7 +162,35 @@ let members=[];
 const $ = id => document.getElementById(id);
 const today = () => new Date().toISOString().slice(0,10);
 
-function message(id,text){$(id).textContent=text;}
+function message(id,text){
+ $(id).textContent=text;
+}
+
+function getFees(){
+ return Math.max(0,Number($("monthlyFees").value)||0);
+}
+
+function getPaid(){
+ return Math.max(0,Number($("paymentAmount").value)||0);
+}
+
+function getBalance(){
+ return Math.max(0,getFees()-getPaid());
+}
+
+function getStatus(){
+ return getFees()>0 && getPaid()>=getFees() ? "PAID" : "PENDING";
+}
+
+function updatePaymentPreview(){
+ $("previewTotal").textContent=getFees();
+ $("previewPaid").textContent=getPaid();
+ $("previewBalance").textContent=getBalance();
+ $("paymentStatus").value=getStatus();
+}
+
+$("monthlyFees").addEventListener("input",updatePaymentPreview);
+$("paymentAmount").addEventListener("input",updatePaymentPreview);
 
 function showAuth(){
  $("authSection").classList.remove("hidden");
@@ -168,22 +208,37 @@ function showUser(){
 async function login(){
  const email=$("email").value.trim();
  const password=$("password").value;
- if(!email||!password){message("authMessage","Enter email and password.");return;}
+ if(!email||!password){
+  message("authMessage","Enter email and password.");
+  return;
+ }
  message("authMessage","Logging in...");
  const {error}=await db.auth.signInWithPassword({email,password});
- if(error) message("authMessage",error.message);
+ if(error)message("authMessage",error.message);
 }
 
 async function signup(){
  const email=$("email").value.trim();
  const password=$("password").value;
- if(!email||!password){message("authMessage","Enter email and password.");return;}
- if(password.length<6){message("authMessage","Password must be at least 6 characters.");return;}
+ if(!email||!password){
+  message("authMessage","Enter email and password.");
+  return;
+ }
+ if(password.length<6){
+  message("authMessage","Password must be at least 6 characters.");
+  return;
+ }
  message("authMessage","Creating account...");
  const {data,error}=await db.auth.signUp({email,password});
- if(error){message("authMessage",error.message);return;}
- if(!data.session) message("authMessage","Account created. Confirm your email, then login.");
- else message("authMessage","Account created.");
+ if(error){
+  message("authMessage",error.message);
+  return;
+ }
+ if(!data.session){
+  message("authMessage","Account created. Confirm your email, then login.");
+ }else{
+  message("authMessage","Account created.");
+ }
 }
 
 async function logout(){
@@ -195,15 +250,25 @@ async function logout(){
 }
 
 async function loadApp(){
- const {data:{user}}=await db.auth.getUser();
+ const {data:{user},error:userError}=await db.auth.getUser();
+ if(userError){
+  showAuth();
+  return;
+ }
  currentUser=user;
- if(!user){showAuth();return;}
+ if(!user){
+  showAuth();
+  return;
+ }
  showUser();
  $("gymSection").classList.add("hidden");
  $("dashboard").classList.add("hidden");
 
  const {data,error}=await db.from("gyms").select("*").limit(1).maybeSingle();
- if(error){alert("Gym loading error: "+error.message);return;}
+ if(error){
+  alert("Gym loading error: "+error.message);
+  return;
+ }
  if(!data){
   $("gymSection").classList.remove("hidden");
   return;
@@ -216,9 +281,15 @@ async function loadApp(){
 
 async function createGym(){
  const name=$("gymName").value.trim();
- if(!name){message("gymMessage","Enter gym name.");return;}
+ if(!name){
+  message("gymMessage","Enter gym name.");
+  return;
+ }
  const {data,error}=await db.from("gyms").insert({gym_name:name}).select().single();
- if(error){message("gymMessage",error.message);return;}
+ if(error){
+  message("gymMessage",error.message);
+  return;
+ }
  currentGym=data;
  $("gymTitle").textContent=data.gym_name;
  $("gymSection").classList.add("hidden");
@@ -229,7 +300,10 @@ async function createGym(){
 async function loadMembers(){
  if(!currentGym)return;
  const {data,error}=await db.from("members").select("*").eq("gym_id",currentGym.id).order("id",{ascending:false});
- if(error){message("listMessage","Error: "+error.message);return;}
+ if(error){
+  message("listMessage","Error: "+error.message);
+  return;
+ }
  members=data||[];
  updateStats();
  renderMembers();
@@ -240,13 +314,18 @@ function updateStats(){
  $("total").textContent=members.length;
  $("active").textContent=members.filter(m=>!m.expiry_date||m.expiry_date>=now).length;
  $("expired").textContent=members.filter(m=>m.expiry_date&&m.expiry_date<now).length;
- $("pendingCount").textContent=members.filter(m=>m.payment_status==="PENDING").length;
+ $("pendingCount").textContent=members.filter(m=>{
+  const total=Number(m.monthly_fees)||0;
+  const paid=Number(m.payment_amount)||0;
+  return !(total>0 && paid>=total);
+ }).length;
 }
 
 function renderMembers(){
  const q=$("search").value.toLowerCase().trim();
  const filtered=members.filter(m=>
-  (m.member_name||"").toLowerCase().includes(q)||(m.mobile||"").includes(q)
+  (m.member_name||"").toLowerCase().includes(q)||
+  (m.mobile||"").includes(q)
  );
  $("memberRows").innerHTML="";
  if(!filtered.length){
@@ -254,29 +333,47 @@ function renderMembers(){
   return;
  }
  filtered.forEach(m=>{
+  const totalFees=Number(m.monthly_fees)||0;
+  const paid=Number(m.payment_amount)||0;
+  const balance=Math.max(0,totalFees-paid);
+  const status=totalFees>0 && paid>=totalFees ? "PAID" : "PENDING";
+
   const tr=document.createElement("tr");
   const values=[
-   m.member_name||"",m.mobile||"-",`${m.plan_months||1} Months`,
-   m.expiry_date||"-",`₹${m.monthly_fees||0}`,
-   `₹${m.payment_amount||0}`,`₹${m.remaining_balance||0}`
+   m.member_name||"",
+   m.mobile||"-",
+   `${m.plan_months||1} Months`,
+   m.expiry_date||"-",
+   `₹${totalFees}`,
+   `₹${paid}`,
+   `₹${balance}`
   ];
   values.forEach(v=>{
-   const td=document.createElement("td");td.textContent=v;tr.appendChild(td);
+   const td=document.createElement("td");
+   td.textContent=v;
+   tr.appendChild(td);
   });
-  const status=document.createElement("td");
+
+  const statusCell=document.createElement("td");
   const badge=document.createElement("span");
-  badge.className="badge "+(m.payment_status==="PAID"?"paid":"pending");
-  badge.textContent=m.payment_status||"PENDING";
-  status.appendChild(badge);tr.appendChild(status);
+  badge.className="badge "+(status==="PAID"?"paid":"pending");
+  badge.textContent=status;
+  statusCell.appendChild(badge);
+  tr.appendChild(statusCell);
 
   const actions=document.createElement("td");
   const edit=document.createElement("button");
-  edit.className="small";edit.textContent="Edit";
+  edit.className="small";
+  edit.textContent="Edit";
   edit.onclick=()=>editMember(m.id);
+
   const del=document.createElement("button");
-  del.className="small danger";del.textContent="Delete";
+  del.className="small danger";
+  del.textContent="Delete";
   del.onclick=()=>deleteMember(m.id);
-  actions.append(edit,del);tr.appendChild(actions);
+
+  actions.append(edit,del);
+  tr.appendChild(actions);
   $("memberRows").appendChild(tr);
  });
 }
@@ -294,14 +391,20 @@ $("plan").addEventListener("change",calculateExpiry);
 $("joiningDate").addEventListener("change",calculateExpiry);
 
 async function saveMember(){
- if(!currentGym){message("formMessage","Create a gym first.");return;}
+ if(!currentGym){
+  message("formMessage","Create a gym first.");
+  return;
+ }
  const name=$("memberName").value.trim();
- if(!name){message("formMessage","Member name is required.");return;}
+ if(!name){
+  message("formMessage","Member name is required.");
+  return;
+ }
 
- const monthly=Number($("monthlyFees").value)||0;
- const paid=Number($("paymentAmount").value)||0;
- const totalFees=monthly*Number($("plan").value);
+ const totalFees=getFees();
+ const paid=getPaid();
  const balance=Math.max(0,totalFees-paid);
+ const status=getStatus();
 
  const record={
   gym_id:currentGym.id,
@@ -313,23 +416,30 @@ async function saveMember(){
    ?new Date($("joiningDate").value+"T12:00:00").toISOString()
    :new Date().toISOString(),
   expiry_date:$("expiryDate").value||null,
-  monthly_fees:monthly,
+  monthly_fees:totalFees,
   payment_amount:paid,
   remaining_balance:balance,
   payment_date:$("paymentDate").value||null,
-  payment_status:$("paymentStatus").value,
+  payment_status:status,
   notes:$("notes").value.trim()
  };
 
  message("formMessage","Saving...");
  const id=$("editId").value;
  let result;
+
  if(id){
-  result=await db.from("members").update(record).eq("id",Number(id)).eq("gym_id",currentGym.id);
+  result=await db.from("members").update(record)
+   .eq("id",Number(id)).eq("gym_id",currentGym.id);
  }else{
   result=await db.from("members").insert(record);
  }
- if(result.error){message("formMessage",result.error.message);return;}
+
+ if(result.error){
+  message("formMessage",result.error.message);
+  return;
+ }
+
  message("formMessage","Member saved successfully!");
  resetForm();
  await loadMembers();
@@ -338,6 +448,7 @@ async function saveMember(){
 function editMember(id){
  const m=members.find(x=>x.id===id);
  if(!m)return;
+
  $("editId").value=m.id;
  $("formTitle").textContent="Edit Member";
  $("memberName").value=m.member_name||"";
@@ -349,25 +460,35 @@ function editMember(id){
  $("monthlyFees").value=m.monthly_fees||0;
  $("paymentAmount").value=m.payment_amount||0;
  $("paymentDate").value=m.payment_date||"";
- $("paymentStatus").value=m.payment_status||"PENDING";
  $("notes").value=m.notes||"";
+
+ updatePaymentPreview();
  $("formTitle").scrollIntoView({behavior:"smooth"});
 }
 
 async function deleteMember(id){
  if(!confirm("Delete this member?"))return;
- const {error}=await db.from("members").delete().eq("id",id).eq("gym_id",currentGym.id);
- if(error){alert(error.message);return;}
+ const {error}=await db.from("members").delete()
+  .eq("id",id).eq("gym_id",currentGym.id);
+ if(error){
+  alert(error.message);
+  return;
+ }
  await loadMembers();
 }
 
 function resetForm(){
  $("editId").value="";
  $("formTitle").textContent="Add New Member";
- ["memberName","mobile","address","expiryDate","monthlyFees","paymentAmount","paymentDate","notes"].forEach(id=>$(id).value="");
+ [
+  "memberName","mobile","address","expiryDate",
+  "monthlyFees","paymentAmount","paymentDate","notes"
+ ].forEach(id=>$(id).value="");
+
  $("plan").value="1";
  $("joiningDate").value=today();
  $("paymentStatus").value="PENDING";
+ updatePaymentPreview();
  message("formMessage","");
 }
 
@@ -375,11 +496,14 @@ db.auth.onAuthStateChange((event,session)=>{
  if(event==="SIGNED_IN"||event==="INITIAL_SESSION"){
   setTimeout(()=>loadApp(),0);
  }
- if(event==="SIGNED_OUT")showAuth();
+ if(event==="SIGNED_OUT"){
+  showAuth();
+ }
 });
 
 (async()=>{
  $("joiningDate").value=today();
+ updatePaymentPreview();
  const {data:{session}}=await db.auth.getSession();
  if(session)await loadApp();
  else showAuth();
@@ -387,3 +511,4 @@ db.auth.onAuthStateChange((event,session)=>{
 </script>
 </body>
 </html>
+
