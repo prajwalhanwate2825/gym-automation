@@ -1,121 +1,249 @@
-
 <!DOCTYPE html>
 <html lang="en">
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>GymFlow - Management</title>
+<title>GYMFLOW - Gym Management</title>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <style>
 *{box-sizing:border-box}
 body{margin:0;background:#10131c;color:#fff;font-family:Arial,sans-serif}
-header{padding:20px;background:#191e2b;display:flex;justify-content:space-between;align-items:center}
-.logo{font-size:23px;font-weight:bold;color:#57e6a1}
-main{padding:20px;max-width:1100px;margin:auto}
-h2{margin-top:25px}
-.stats{display:grid;grid-template-columns:repeat(2,1fr);gap:12px}
-.card{background:#1b2231;padding:18px;border-radius:13px;border:1px solid #30394b}
-.card small{color:#aab5c7}
-.number{font-size:27px;font-weight:bold;margin-top:12px}
-.green{color:#57e6a1}
-.orange{color:#ffbb62}
-form{display:grid;grid-template-columns:1fr 1fr;gap:12px}
-input,select{width:100%;padding:13px;background:#111827;color:white;border:1px solid #39465a;border-radius:8px}
-button{padding:13px;background:#57e6a1;border:0;border-radius:8px;font-weight:bold;cursor:pointer}
-form button{grid-column:1/-1}
-.member{background:#1b2231;margin-top:10px;padding:14px;border-radius:10px;display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap}
-.tag{color:#57e6a1;font-size:12px}
-.empty{color:#9ca3af;padding:20px;text-align:center}
-@media(min-width:650px){.stats{grid-template-columns:repeat(4,1fr)}}
-@media(max-width:480px){form{grid-template-columns:1fr}}
+.wrap{max-width:900px;margin:auto;padding:16px}
+header,.card{background:#191f2d;padding:16px;border-radius:12px;margin-bottom:14px}
+h1{color:#70e1b5}
+input,button,select{width:100%;padding:12px;margin:6px 0;border-radius:8px;border:1px solid #39445a;background:#101622;color:white;font-size:15px}
+button{background:#19a879;color:#061b14;font-weight:bold;border:0}
+.secondary{background:#35425a;color:white}
+.danger{background:#9e3b4a;color:white}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.stat,.member{background:#222c3d;padding:13px;border-radius:9px;margin:8px 0}
+.stat strong{display:block;font-size:24px}
+.row{display:flex;gap:8px}
+.row button{flex:1}
+.hidden{display:none}
+.muted{color:#aab3c5;font-size:14px}
+@media(max-width:500px){.wrap{padding:10px}}
 </style>
 </head>
 <body>
+<div class="wrap">
 <header>
-<div class="logo">GYMFLOW</div>
-<div>Owner Dashboard</div>
+<h1>GYMFLOW</h1>
+<p>Gym Management Dashboard</p>
 </header>
-<main>
-<h2>Gym Overview</h2>
-<div class="stats">
-<div class="card"><small>Total Members</small><div class="number" id="total">0</div></div>
-<div class="card"><small>Active Members</small><div class="number green" id="active">0</div></div>
-<div class="card"><small>Expired Members</small><div class="number orange" id="expired">0</div></div>
-<div class="card"><small>Pending Fees</small><div class="number" id="pending">0</div></div>
+
+<section id="auth" class="card">
+<h2>Login / Create Account</h2>
+<input id="email" type="email" placeholder="Email address">
+<input id="password" type="password" placeholder="Password (minimum 6 characters)">
+<div class="grid">
+<button id="loginBtn">Login</button>
+<button id="signupBtn" class="secondary">Create Account</button>
+</div>
+<p id="authMsg" class="muted">Login करा किंवा नवीन account तयार करा.</p>
+</section>
+
+<section id="app" class="hidden">
+<div class="row">
+<p id="userLabel" class="muted"></p>
+<button id="logoutBtn" class="secondary">Logout</button>
 </div>
 
-<h2>Add New Member</h2>
+<section id="gymSetup" class="card hidden">
+<h2>Create Your Gym</h2>
+<input id="gymName" placeholder="Gym name">
+<button id="createGymBtn">Create Gym</button>
+</section>
+
+<section id="dashboard" class="hidden">
 <div class="card">
-<form id="memberForm">
-<input id="name" placeholder="Member Name" required>
-<input id="phone" placeholder="Mobile Number" type="tel" required>
-<select id="plan">
+<h2 id="gymTitle">Gym Dashboard</h2>
+<div class="grid">
+<div class="stat">Total Members<strong id="totalCount">0</strong></div>
+<div class="stat">Paid<strong id="paidCount">0</strong></div>
+<div class="stat">Pending<strong id="pendingCount">0</strong></div>
+<div class="stat">Expired<strong id="expiredCount">0</strong></div>
+</div>
+</div>
+
+<div class="card">
+<h2>Add New Member</h2>
+<input id="memberName" placeholder="Member full name">
+<input id="memberMobile" type="tel" placeholder="Mobile number">
+<select id="planMonths">
 <option value="1">1 Month</option>
 <option value="3">3 Months</option>
 <option value="6">6 Months</option>
 <option value="12">12 Months</option>
 </select>
-<select id="payment">
-<option value="PAID">Paid</option>
+<select id="paymentStatus">
 <option value="PENDING">Pending</option>
+<option value="PAID">Paid</option>
 </select>
-<button type="submit">+ Add Member</button>
-</form>
+<button id="addMemberBtn">Add Member</button>
 </div>
 
-<h2>Member Records</h2>
-<div id="members"><div class="empty">No members added yet.</div></div>
-</main>
-<script>
-let members=JSON.parse(localStorage.getItem("gym_members")||"[]");
+<div class="card">
+<h2>Members</h2>
+<input id="searchMember" placeholder="Search member">
+<div id="memberList" class="muted">Loading...</div>
+</div>
+</section>
+</section>
+<p id="mainMsg" class="muted"></p>
+</div>
 
-function render(){
-let now=new Date();
-let active=members.filter(m=>new Date(m.expiry)>=now).length;
-let expired=members.length-active;
-document.getElementById("total").textContent=members.length;
-document.getElementById("active").textContent=active;
-document.getElementById("expired").textContent=expired;
-document.getElementById("pending").textContent=members.filter(m=>m.payment==="PENDING").length;
-let area=document.getElementById("members");
-area.innerHTML="";
-if(!members.length){area.innerHTML='<div class="empty">No members added yet.</div>';return;}
-members.forEach((m,i)=>{
-let div=document.createElement("div");
+<script>
+const SUPABASE_URL="https://gongyttnagmuyhpnhciu.supabase.co";
+const SUPABASE_KEY="sb_publishable_MlMurWut5dQAwHnQxjoDqA_95SNtL9p";
+const db=window.supabase.createClient(SUPABASE_URL,SUPABASE_KEY);
+
+let currentGym=null;
+let members=[];
+
+const $=id=>document.getElementById(id);
+const show=(id,value)=>$(id).classList.toggle("hidden",!value);
+const msg=(id,text)=>$(id).textContent=text;
+
+$("signupBtn").onclick=async()=>{
+const email=$("email").value.trim();
+const password=$("password").value;
+if(!email||password.length<6)return msg("authMsg","Email आणि किमान 6 अक्षरांचा password भरा.");
+msg("authMsg","Account तयार होत आहे...");
+const {error}=await db.auth.signUp({email,password});
+msg("authMsg",error?error.message:"Account request पूर्ण. Email confirmation तपासा आणि नंतर Login करा.");
+};
+
+$("loginBtn").onclick=async()=>{
+msg("authMsg","Login होत आहे...");
+const {error}=await db.auth.signInWithPassword({
+email:$("email").value.trim(),
+password:$("password").value
+});
+if(error)return msg("authMsg",error.message);
+await startApp();
+};
+
+$("logoutBtn").onclick=async()=>{
+await db.auth.signOut();
+currentGym=null;
+members=[];
+show("app",false);
+show("auth",true);
+};
+
+async function startApp(){
+const {data:{user}}=await db.auth.getUser();
+if(!user)return;
+show("auth",false);
+show("app",true);
+$("userLabel").textContent=user.email;
+const {data:gym,error}=await db.from("gyms").select("*").limit(1).maybeSingle();
+if(error)return msg("mainMsg",error.message);
+if(!gym){
+show("gymSetup",true);
+show("dashboard",false);
+return;
+}
+currentGym=gym;
+show("gymSetup",false);
+show("dashboard",true);
+$("gymTitle").textContent=gym.gym_name;
+await loadMembers();
+}
+
+$("createGymBtn").onclick=async()=>{
+const gym_name=$("gymName").value.trim();
+if(!gym_name)return msg("mainMsg","Gym name भरा.");
+const {data,error}=await db.from("gyms").insert({gym_name}).select().single();
+if(error)return msg("mainMsg",error.message);
+currentGym=data;
+$("gymTitle").textContent=data.gym_name;
+show("gymSetup",false);
+show("dashboard",true);
+await loadMembers();
+};
+
+async function loadMembers(){
+const {data,error}=await db.from("members").select("*").eq("gym_id",currentGym.id).order("joined_at",{ascending:false});
+if(error)return msg("mainMsg",error.message);
+members=data||[];
+renderMembers();
+}
+
+function renderMembers(){
+const today=new Date().toISOString().slice(0,10);
+$("totalCount").textContent=members.length;
+$("paidCount").textContent=members.filter(m=>m.payment_status==="PAID").length;
+$("pendingCount").textContent=members.filter(m=>m.payment_status!=="PAID").length;
+$("expiredCount").textContent=members.filter(m=>m.expiry_date&&m.expiry_date<today).length;
+const q=$("searchMember").value.toLowerCase().trim();
+const list=$("memberList");
+list.innerHTML="";
+const filtered=members.filter(m=>(m.member_name||"").toLowerCase().includes(q)||(m.mobile||"").includes(q));
+if(!filtered.length){list.textContent="अजून member नाही.";return;}
+filtered.forEach(m=>{
+const div=document.createElement("div");
 div.className="member";
-let info=document.createElement("div");
-let title=document.createElement("b");
-title.textContent=m.name;
-let details=document.createElement("div");
-details.textContent=m.phone+" | Expiry: "+m.expiry;
-let status=document.createElement("div");
-status.className="tag";
-status.textContent=m.payment;
-info.append(title,details,status);
-let del=document.createElement("button");
+const name=document.createElement("strong");
+name.textContent=m.member_name;
+const info=document.createElement("p");
+info.className="muted";
+info.textContent=(m.mobile||"No mobile")+" • "+m.plan_months+" month • "+m.payment_status+" • Expiry: "+(m.expiry_date||"Not set");
+const row=document.createElement("div");
+row.className="row";
+const pay=document.createElement("button");
+pay.className="secondary";
+pay.textContent=m.payment_status==="PAID"?"Mark Pending":"Mark Paid";
+pay.onclick=()=>updatePayment(m.id,m.payment_status==="PAID"?"PENDING":"PAID");
+const del=document.createElement("button");
+del.className="danger";
 del.textContent="Delete";
-del.onclick=()=>{members.splice(i,1);save();};
-div.append(info,del);
-area.append(div);
+del.onclick=()=>deleteMember(m.id);
+row.append(pay,del);
+div.append(name,info,row);
+list.append(div);
 });
 }
-function save(){
-localStorage.setItem("gym_members",JSON.stringify(members));
-render();
+
+async function updatePayment(id,status){
+const {error}=await db.from("members").update({payment_status:status}).eq("id",id).eq("gym_id",currentGym.id);
+if(error)return msg("mainMsg",error.message);
+await loadMembers();
 }
-document.getElementById("memberForm").addEventListener("submit",e=>{
-e.preventDefault();
-let expiry=new Date();
-expiry.setMonth(expiry.getMonth()+Number(document.getElementById("plan").value));
-members.push({
-name:document.getElementById("name").value.trim(),
-phone:document.getElementById("phone").value.trim(),
-expiry:expiry.toISOString().slice(0,10),
-payment:document.getElementById("payment").value
+
+async function deleteMember(id){
+if(!confirm("हा member delete करायचा आहे का?"))return;
+const {error}=await db.from("members").delete().eq("id",id).eq("gym_id",currentGym.id);
+if(error)return msg("mainMsg",error.message);
+await loadMembers();
+}
+
+$("addMemberBtn").onclick=async()=>{
+const member_name=$("memberName").value.trim();
+const mobile=$("memberMobile").value.trim();
+const plan_months=Number($("planMonths").value);
+const payment_status=$("paymentStatus").value;
+if(!member_name)return msg("mainMsg","Member name भरा.");
+const expiry=new Date();
+expiry.setMonth(expiry.getMonth()+plan_months);
+const expiry_date=expiry.toISOString().slice(0,10);
+const {error}=await db.from("members").insert({
+gym_id:currentGym.id,member_name,mobile,plan_months,payment_status,expiry_date
 });
-save();
-e.target.reset();
+if(error)return msg("mainMsg",error.message);
+$("memberName").value="";
+$("memberMobile").value="";
+msg("mainMsg","Member add झाला.");
+await loadMembers();
+};
+
+$("searchMember").oninput=renderMembers;
+
+db.auth.getSession().then(({data})=>{
+if(data.session)startApp();
 });
-render();
 </script>
 </body>
 </html>
+
