@@ -1,4 +1,3 @@
-
 <!DOCTYPE html>
 <html lang="mr">
 <head>
@@ -36,7 +35,13 @@ td,th{padding:9px;border-bottom:1px solid #39445a;text-align:left}
 .table-wrap{overflow-x:auto}
 #message{padding:10px;color:#ffd166}
 label{font-size:13px;color:#c7d0df}
-@media(max-width:600px){.stats{grid-template-columns:1fr 1fr}.row{grid-template-columns:1fr}header{align-items:flex-start}h1{font-size:21px}}
+.notice{background:#202839;padding:12px;border-radius:8px;margin:10px 0}
+@media(max-width:600px){
+.stats{grid-template-columns:1fr 1fr}
+.row{grid-template-columns:1fr}
+header{align-items:flex-start}
+h1{font-size:21px}
+}
 </style>
 </head>
 <body>
@@ -97,7 +102,7 @@ label{font-size:13px;color:#c7d0df}
 
     <div class="tabs">
       <button onclick="showTab('membersTab')">Members</button>
-      <button onclick="showTab('formTab')">Add Member</button>
+      <button onclick="resetForm();showTab('formTab')">Add Member</button>
       <button onclick="showTab('reportTab')">Reports</button>
       <button onclick="showTab('historyTab')">Payment History</button>
     </div>
@@ -111,12 +116,16 @@ label{font-size:13px;color:#c7d0df}
     <section id="formTab" class="card hidden">
       <h2 id="formTitle">Add New Member</h2>
       <input id="memberId" type="hidden">
+
       <label>Member Name</label>
       <input id="memberName" placeholder="Full name">
+
       <label>Mobile Number</label>
       <input id="memberMobile" placeholder="Mobile number">
+
       <label>Address</label>
       <input id="memberAddress" placeholder="Address">
+
       <div class="row">
         <div>
           <label>Plan Duration</label>
@@ -132,17 +141,54 @@ label{font-size:13px;color:#c7d0df}
           <input id="joinedDate" type="date">
         </div>
       </div>
+
       <label>Total Plan Fees (पूर्ण प्लॅनची फी)</label>
       <input id="totalFees" type="number" min="0" placeholder="उदा. 3000">
+
       <label>Initial Payment (सुरुवातीला भरलेली रक्कम)</label>
       <input id="initialPayment" type="number" min="0" placeholder="उदा. 2000">
+
       <label>Payment Date</label>
       <input id="paymentDate" type="date">
+
       <label>Notes</label>
       <textarea id="memberNotes" placeholder="Optional notes"></textarea>
+
       <div id="formMessage"></div>
       <button onclick="saveMember()">Save Member</button>
       <button class="secondary" onclick="resetForm();showTab('membersTab')">Cancel</button>
+    </section>
+
+    <!-- NEW PAYMENT FORM -->
+    <section id="paymentTab" class="card hidden">
+      <h2>Add Member Payment</h2>
+
+      <div class="notice">
+        <h3 id="paymentMemberName">Member Name</h3>
+        <p>Total Fees: ₹<b id="paymentTotal">0</b></p>
+        <p>Already Paid: ₹<b id="paymentAlreadyPaid">0</b></p>
+        <h3 class="yellow">Remaining: ₹<span id="paymentRemaining">0</span></h3>
+      </div>
+
+      <label>Payment Amount (₹)</label>
+      <input id="payAmount" type="number" min="1" step="0.01" placeholder="किती पैसे भरले?">
+
+      <label>Payment Method</label>
+      <select id="payMethod">
+        <option value="Cash">Cash</option>
+        <option value="UPI">UPI</option>
+        <option value="Bank">Bank Transfer</option>
+      </select>
+
+      <label>Payment Date</label>
+      <input id="payDate" type="date">
+
+      <label>Notes (Optional)</label>
+      <textarea id="payNotes" placeholder="Payment संदर्भातील माहिती"></textarea>
+
+      <div id="paymentMessage"></div>
+      <button id="savePaymentButton" onclick="savePayment()">Save Payment</button>
+      <button class="secondary" onclick="cancelPayment()">Cancel</button>
     </section>
 
     <section id="reportTab" class="card hidden">
@@ -159,6 +205,7 @@ label{font-size:13px;color:#c7d0df}
       <div id="historyList"></div>
     </section>
   </section>
+
   <div id="message"></div>
 </main>
 
@@ -171,30 +218,47 @@ let currentUser = null;
 let currentGym = null;
 let members = [];
 let payments = [];
+let paymentMemberId = null;
 
 const $ = id => document.getElementById(id);
+
 const today = () => {
   const d = new Date();
   return d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0");
 };
+
 const money = n => Number(n||0).toLocaleString("en-IN");
+
 const safe = value => String(value??"").replace(/[&<>"']/g,c=>({
-  "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"
+  "&":"&amp;",
+  "<":"&lt;",
+  ">":"&gt;",
+  '"':"&quot;",
+  "'":"&#39;"
 }[c]));
 
-function msg(id,text){$(id).textContent=text;}
-function showTab(tab){
-  ["membersTab","formTab","reportTab","historyTab"].forEach(id=>$(id).classList.add("hidden"));
-  $(tab).classList.remove("hidden");
-  if(tab==="reportTab") loadReport();
-  if(tab==="historyTab") loadHistory();
+function msg(id,text){
+  $(id).textContent=text;
 }
+
+function showTab(tab){
+  ["membersTab","formTab","paymentTab","reportTab","historyTab"].forEach(id=>{
+    $(id).classList.add("hidden");
+  });
+
+  $(tab).classList.remove("hidden");
+
+  if(tab==="reportTab")loadReport();
+  if(tab==="historyTab")loadHistory();
+}
+
 function showAuth(){
   $("authSection").classList.remove("hidden");
   $("gymSection").classList.add("hidden");
   $("appSection").classList.add("hidden");
   $("userArea").classList.add("hidden");
 }
+
 function showApp(){
   $("authSection").classList.add("hidden");
   $("gymSection").classList.add("hidden");
@@ -205,21 +269,34 @@ function showApp(){
 
 async function login(){
   msg("authMessage","Logging in...");
+
   const {data,error}=await db.auth.signInWithPassword({
     email:$("authEmail").value.trim(),
     password:$("authPassword").value
   });
-  if(error){msg("authMessage",error.message);return;}
+
+  if(error){
+    msg("authMessage",error.message);
+    return;
+  }
+
   currentUser=data.user;
   await startApp();
 }
+
 async function signup(){
   msg("authMessage","Creating account...");
+
   const {data,error}=await db.auth.signUp({
     email:$("authEmail").value.trim(),
     password:$("authPassword").value
   });
-  if(error){msg("authMessage",error.message);return;}
+
+  if(error){
+    msg("authMessage",error.message);
+    return;
+  }
+
   if(data.session){
     currentUser=data.user;
     await startApp();
@@ -227,93 +304,164 @@ async function signup(){
     msg("authMessage","Account created. आता Login करा.");
   }
 }
+
 async function logout(){
   await db.auth.signOut();
-  currentUser=null;currentGym=null;members=[];payments=[];
+  currentUser=null;
+  currentGym=null;
+  members=[];
+  payments=[];
   showAuth();
 }
+
 async function startApp(){
   showApp();
-  const {data,error}=await db.from("gyms").select("*")
-    .eq("owner_id",currentUser.id).limit(1).maybeSingle();
-  if(error){msg("message","Gym load error: "+error.message);return;}
+
+  const {data,error}=await db.from("gyms")
+    .select("*")
+    .eq("owner_id",currentUser.id)
+    .limit(1)
+    .maybeSingle();
+
+  if(error){
+    msg("message","Gym load error: "+error.message);
+    return;
+  }
+
   if(!data){
     $("gymSection").classList.remove("hidden");
     $("appSection").classList.add("hidden");
     return;
   }
+
   currentGym=data;
   await loadApp();
 }
+
 async function createGym(){
   const name=$("gymName").value.trim();
-  if(!name){msg("gymMessage","Gym name आवश्यक आहे.");return;}
+
+  if(!name){
+    msg("gymMessage","Gym name आवश्यक आहे.");
+    return;
+  }
+
   const {data,error}=await db.from("gyms").insert({
     gym_name:name,
     mobile:$("gymMobile").value.trim(),
     address:$("gymAddress").value.trim()
   }).select("*").single();
-  if(error){msg("gymMessage",error.message);return;}
+
+  if(error){
+    msg("gymMessage",error.message);
+    return;
+  }
+
   currentGym=data;
   await loadApp();
 }
+
 async function editGym(){
   const name=prompt("Gym Name",currentGym.gym_name||"");
   if(name===null)return;
+
   const mobile=prompt("Mobile Number",currentGym.mobile||"");
   if(mobile===null)return;
+
   const address=prompt("Address",currentGym.address||"");
   if(address===null)return;
+
   const {data,error}=await db.from("gyms").update({
-    gym_name:name.trim(),mobile:mobile.trim(),address:address.trim()
+    gym_name:name.trim(),
+    mobile:mobile.trim(),
+    address:address.trim()
   }).eq("id",currentGym.id).select("*").single();
-  if(error){alert(error.message);return;}
+
+  if(error){
+    alert(error.message);
+    return;
+  }
+
   currentGym=data;
   await loadApp();
 }
+
 async function loadApp(){
   $("gymTitle").textContent=currentGym.gym_name;
   $("gymDetails").textContent=(currentGym.mobile||"")+" "+(currentGym.address||"");
-  const {data,error}=await db.from("members").select("*")
-    .eq("gym_id",currentGym.id).order("id",{ascending:false});
-  if(error){msg("message","Members load error: "+error.message);return;}
+
+  const {data,error}=await db.from("members")
+    .select("*")
+    .eq("gym_id",currentGym.id)
+    .order("id",{ascending:false});
+
+  if(error){
+    msg("message","Members load error: "+error.message);
+    return;
+  }
+
   members=data||[];
   renderMembers();
   updateStats();
   $("reportMonth").value=today().slice(0,7);
 }
+
 function expiryDate(start,months){
   const d=new Date(start+"T12:00:00");
   const originalDay=d.getDate();
+
   d.setMonth(d.getMonth()+Number(months));
+
   if(d.getDate()<originalDay)d.setDate(0);
+
   d.setDate(d.getDate()-1);
+
   return d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0");
 }
-function isExpired(m){return m.expiry_date<today();}
+
+function isExpired(m){
+  return m.expiry_date<today();
+}
+
 function updateStats(){
   $("totalCount").textContent=members.length;
   $("activeCount").textContent=members.filter(m=>!isExpired(m)).length;
   $("expiredCount").textContent=members.filter(isExpired).length;
   $("pendingCount").textContent=members.filter(m=>Number(m.remaining_balance||0)>0).length;
 }
+
 function renderMembers(){
   const q=$("searchMember").value.toLowerCase();
-  const list=members.filter(m=>(m.member_name||"").toLowerCase().includes(q)||(m.mobile||"").includes(q));
-  if(!list.length){$("membersList").innerHTML="<p class='muted'>No members found.</p>";return;}
+
+  const list=members.filter(m=>
+    (m.member_name||"").toLowerCase().includes(q)||
+    (m.mobile||"").includes(q)
+  );
+
+  if(!list.length){
+    $("membersList").innerHTML="<p class='muted'>No members found.</p>";
+    return;
+  }
+
   $("membersList").innerHTML=list.map(m=>{
     const fee=Number(m.monthly_fees||0);
     const paid=Number(m.payment_amount||0);
     const balance=Math.max(0,fee-paid);
     const expired=isExpired(m);
+
     return `<div class="member">
       <div class="member-top">
-        <div><h3>${safe(m.member_name)}</h3><div class="muted">${safe(m.mobile||"")}</div></div>
-        <b class="${expired?"red": "green"}">${expired?"EXPIRED":"ACTIVE"}</b>
+        <div>
+          <h3>${safe(m.member_name)}</h3>
+          <div class="muted">${safe(m.mobile||"")}</div>
+        </div>
+        <b class="${expired?"red":"green"}">${expired?"EXPIRED":"ACTIVE"}</b>
       </div>
+
       <p class="muted">Plan: ${m.plan_months} Month(s) | Expiry: ${safe(m.expiry_date||"-")}</p>
       <p>Total Fees: ₹${money(fee)} | Paid: <span class="green">₹${money(paid)}</span></p>
       <p>Remaining: <span class="${balance>0?"yellow":"green"}">₹${money(balance)}</span> | ${balance>0?"PENDING":"PAID"}</p>
+
       <button class="small" onclick="recordPayment(${m.id})">Add Payment</button>
       <button class="small secondary" onclick="editMember(${m.id})">Edit</button>
       <button class="small secondary" onclick="memberHistory(${m.id})">History</button>
@@ -323,18 +471,25 @@ function renderMembers(){
     </div>`;
   }).join("");
 }
+
 function resetForm(){
   $("memberId").value="";
-  ["memberName","memberMobile","memberAddress","totalFees","initialPayment","memberNotes"].forEach(id=>$(id).value="");
+
+  ["memberName","memberMobile","memberAddress","totalFees","initialPayment","memberNotes"].forEach(id=>{
+    $(id).value="";
+  });
+
   $("planMonths").value="1";
   $("joinedDate").value=today();
   $("paymentDate").value=today();
   $("formTitle").textContent="Add New Member";
   msg("formMessage","");
 }
+
 function editMember(id){
   const m=members.find(x=>x.id===id);
   if(!m)return;
+
   $("memberId").value=m.id;
   $("memberName").value=m.member_name||"";
   $("memberMobile").value=m.mobile||"";
@@ -346,9 +501,12 @@ function editMember(id){
   $("paymentDate").value=m.payment_date||today();
   $("memberNotes").value=m.notes||"";
   $("formTitle").textContent="Edit Member";
+
   msg("formMessage","Existing payment बदलण्यासाठी Add Payment वापरा.");
+
   showTab("formTab");
 }
+
 async function saveMember(){
   const id=$("memberId").value;
   const name=$("memberName").value.trim();
@@ -356,8 +514,17 @@ async function saveMember(){
   const paid=Number($("initialPayment").value);
   const months=Number($("planMonths").value);
   const joined=$("joinedDate").value||today();
-  if(!name){msg("formMessage","Member name आवश्यक आहे.");return;}
-  if(fee<0||paid<0||paid>fee){msg("formMessage","Payment रक्कम तपासा. Paid amount हा Total Fees पेक्षा जास्त नसावा.");return;}
+
+  if(!name){
+    msg("formMessage","Member name आवश्यक आहे.");
+    return;
+  }
+
+  if(!Number.isFinite(fee)||fee<0||!Number.isFinite(paid)||paid<0||paid>fee){
+    msg("formMessage","Payment रक्कम तपासा. Paid amount हा Total Fees पेक्षा जास्त नसावा.");
+    return;
+  }
+
   const record={
     gym_id:currentGym.id,
     member_name:name,
@@ -373,18 +540,34 @@ async function saveMember(){
     payment_date:$("paymentDate").value||today(),
     notes:$("memberNotes").value.trim()
   };
+
   if(id){
     const old=members.find(m=>m.id===Number(id));
+
     if(old&&paid!==Number(old.payment_amount||0)){
-      msg("formMessage","Existing payment बदलण्यासाठी Add Payment वापरा.");return;
+      msg("formMessage","Existing payment बदलण्यासाठी Add Payment वापरा.");
+      return;
     }
+
     const {error}=await db.from("members").update(record)
-      .eq("id",Number(id)).eq("gym_id",currentGym.id);
-    if(error){msg("formMessage",error.message);return;}
+      .eq("id",Number(id))
+      .eq("gym_id",currentGym.id);
+
+    if(error){
+      msg("formMessage",error.message);
+      return;
+    }
   }else{
     const {data:newMember,error}=await db.from("members")
-      .insert(record).select("id").single();
-    if(error){msg("formMessage",error.message);return;}
+      .insert(record)
+      .select("id")
+      .single();
+
+    if(error){
+      msg("formMessage",error.message);
+      return;
+    }
+
     if(paid>0){
       const {error:historyError}=await db.from("payment_history").insert({
         gym_id:currentGym.id,
@@ -394,57 +577,164 @@ async function saveMember(){
         payment_method:"Cash",
         notes:"Initial payment"
       });
+
       if(historyError){
         alert("Member save झाला; पण Initial Payment History save झाली नाही: "+historyError.message);
       }
     }
   }
+
   resetForm();
   await loadApp();
   showTab("membersTab");
 }
-async function recordPayment(id){
+
+/* NEW PAYMENT FORM FUNCTIONS */
+
+function recordPayment(id){
   const m=members.find(x=>x.id===id);
   if(!m)return;
-  const amount=Number(prompt("किती Payment भरले? Remaining: ₹"+money(Number(m.monthly_fees||0)-Number(m.payment_amount||0)),""));
-  if(!amount||amount<=0)return;
-  const balance=Number(m.monthly_fees||0)-Number(m.payment_amount||0);
-  if(amount>balance){alert("Payment remaining balance पेक्षा जास्त आहे.");return;}
-  const method=prompt("Payment Method: Cash / UPI / Bank","Cash");
-  if(method===null)return;
-  const date=prompt("Payment Date (YYYY-MM-DD)",today());
-  if(date===null)return;
-  const notes=prompt("Notes (optional)","")||"";
+
+  const balance=Math.max(
+    0,
+    Number(m.monthly_fees||0)-Number(m.payment_amount||0)
+  );
+
+  if(balance<=0){
+    alert("या Member ची कोणतीही बाकी रक्कम नाही.");
+    return;
+  }
+
+  paymentMemberId=id;
+
+  $("paymentMemberName").textContent=m.member_name;
+  $("paymentTotal").textContent=money(m.monthly_fees);
+  $("paymentAlreadyPaid").textContent=money(m.payment_amount);
+  $("paymentRemaining").textContent=money(balance);
+
+  $("payAmount").value="";
+  $("payMethod").value="Cash";
+  $("payDate").value=today();
+  $("payNotes").value="";
+  msg("paymentMessage","");
+
+  showTab("paymentTab");
+}
+
+function cancelPayment(){
+  paymentMemberId=null;
+  $("payAmount").value="";
+  $("payNotes").value="";
+  msg("paymentMessage","");
+  showTab("membersTab");
+}
+
+async function savePayment(){
+  const m=members.find(x=>x.id===paymentMemberId);
+
+  if(!m){
+    msg("paymentMessage","Member सापडला नाही. पुन्हा प्रयत्न करा.");
+    return;
+  }
+
+  const amount=Number($("payAmount").value);
+  const balance=Math.max(
+    0,
+    Number(m.monthly_fees||0)-Number(m.payment_amount||0)
+  );
+
+  const method=$("payMethod").value;
+  const date=$("payDate").value;
+  const notes=$("payNotes").value.trim();
+
+  if(!Number.isFinite(amount)||amount<=0){
+    msg("paymentMessage","कृपया योग्य Payment Amount भरा.");
+    return;
+  }
+
+  if(amount>balance){
+    msg("paymentMessage","Payment Remaining Balance पेक्षा जास्त असू शकत नाही.");
+    return;
+  }
+
+  if(!date){
+    msg("paymentMessage","Payment Date निवडा.");
+    return;
+  }
+
+  $("savePaymentButton").disabled=true;
+  $("savePaymentButton").textContent="Saving...";
+
   const {error}=await db.rpc("record_member_payment",{
     p_gym_id:currentGym.id,
-    p_member_id:id,
+    p_member_id:paymentMemberId,
     p_amount:amount,
     p_payment_date:date,
     p_payment_method:method,
     p_notes:notes
   });
-  if(error){alert("Payment error: "+error.message);return;}
+
+  $("savePaymentButton").disabled=false;
+  $("savePaymentButton").textContent="Save Payment";
+
+  if(error){
+    msg("paymentMessage","Payment Error: "+error.message);
+    return;
+  }
+
+  paymentMemberId=null;
+
   await loadApp();
-  alert("Payment saved successfully.");
+  await loadHistory();
+
+  alert("Payment Successfully Saved!");
+
+  showTab("membersTab");
 }
+
 async function deleteMember(id){
   const m=members.find(x=>x.id===id);
   if(!m)return;
+
   if(!confirm(m.member_name+" delete करायचे? यासोबत त्याची Payment History देखील Delete होईल."))return;
+
   const {error}=await db.from("members").delete()
-    .eq("id",id).eq("gym_id",currentGym.id);
-  if(error){alert(error.message);return;}
+    .eq("id",id)
+    .eq("gym_id",currentGym.id);
+
+  if(error){
+    alert(error.message);
+    return;
+  }
+
   await loadApp();
 }
+
 async function renewMember(id){
   const m=members.find(x=>x.id===id);
   if(!m)return;
+
   if(!confirm(m.member_name+" यांचे नवीन Membership Cycle सुरू करायचे?"))return;
+
   const months=Number(prompt("नवीन Plan: 1, 3, 6 किंवा 12 महिने",String(m.plan_months)));
-  if(![1,3,6,12].includes(months)){alert("Plan योग्य निवडा.");return;}
-  const fee=Number(prompt("नवीन Plan ची Total Fees",String(m.monthly_fees||0)));
-  if(!Number.isFinite(fee)||fee<0)return;
+
+  if(![1,3,6,12].includes(months)){
+    alert("Plan योग्य निवडा.");
+    return;
+  }
+
+  const feeInput=prompt("नवीन Plan ची Total Fees",String(m.monthly_fees||0));
+  if(feeInput===null)return;
+
+  const fee=Number(feeInput);
+
+  if(!Number.isFinite(fee)||fee<0){
+    alert("Fees योग्य भरा.");
+    return;
+  }
+
   const start=today();
+
   const {error}=await db.from("members").update({
     plan_months:months,
     joined_at:start,
@@ -455,46 +745,99 @@ async function renewMember(id){
     payment_status:fee===0?"PAID":"PENDING",
     payment_date:null
   }).eq("id",id).eq("gym_id",currentGym.id);
-  if(error){alert(error.message);return;}
+
+  if(error){
+    alert(error.message);
+    return;
+  }
+
   await loadApp();
 }
+
 function whatsapp(id){
   const m=members.find(x=>x.id===id);
-  if(!m||!m.mobile){alert("Mobile number उपलब्ध नाही.");return;}
-  const balance=Math.max(0,Number(m.monthly_fees||0)-Number(m.payment_amount||0));
+
+  if(!m||!m.mobile){
+    alert("Mobile number उपलब्ध नाही.");
+    return;
+  }
+
+  const balance=Math.max(
+    0,
+    Number(m.monthly_fees||0)-Number(m.payment_amount||0)
+  );
+
   const text=`नमस्कार ${m.member_name}, तुमच्या Gym Membership ची ₹${balance} फी बाकी आहे. कृपया Payment करावे. धन्यवाद.`;
+
   const phone=m.mobile.replace(/\D/g,"");
+
   window.open("https://wa.me/91"+phone+"?text="+encodeURIComponent(text),"_blank");
 }
+
 async function loadHistory(){
-  const {data,error}=await db.from("payment_history").select("*")
-    .eq("gym_id",currentGym.id).order("payment_date",{ascending:false})
-    .order("id",{ascending:false}).limit(300);
-  if(error){$("historyList").textContent=error.message;return;}
+  if(!currentGym)return;
+
+  const {data,error}=await db.from("payment_history")
+    .select("*")
+    .eq("gym_id",currentGym.id)
+    .order("payment_date",{ascending:false})
+    .order("id",{ascending:false})
+    .limit(300);
+
+  if(error){
+    $("historyList").textContent=error.message;
+    return;
+  }
+
   payments=data||[];
+
   const names={};
   members.forEach(m=>names[m.id]=m.member_name);
-  if(!payments.length){$("historyList").innerHTML="<p class='muted'>No payment history.</p>";return;}
+
+  if(!payments.length){
+    $("historyList").innerHTML="<p class='muted'>No payment history.</p>";
+    return;
+  }
+
   $("historyList").innerHTML=`<div class="table-wrap"><table>
-    <tr><th>Member</th><th>Amount</th><th>Date</th><th>Method</th><th>Notes</th></tr>
-    ${payments.map(p=>`<tr><td>${safe(names[p.member_id]||"Member")}</td><td>₹${money(p.amount)}</td><td>${safe(p.payment_date)}</td><td>${safe(p.payment_method||"-")}</td><td>${safe(p.notes||"-")}</td></tr>`).join("")}
+    <tr>
+      <th>Member</th>
+      <th>Amount</th>
+      <th>Date</th>
+      <th>Method</th>
+      <th>Notes</th>
+    </tr>
+    ${payments.map(p=>`
+      <tr>
+        <td>${safe(names[p.member_id]||"Member")}</td>
+        <td>₹${money(p.amount)}</td>
+        <td>${safe(p.payment_date)}</td>
+        <td>${safe(p.payment_method||"-")}</td>
+        <td>${safe(p.notes||"-")}</td>
+      </tr>
+    `).join("")}
   </table></div>`;
 }
+
 async function memberHistory(id){
   showTab("historyTab");
   await loadHistory();
+
   const name=members.find(m=>m.id===id)?.member_name||"Member";
   const rows=payments.filter(p=>p.member_id===id);
+
   alert(name+" - "+rows.length+" payment entries. तपशील Payment History tab मध्ये आहेत.");
 }
+
 async function loadReport(){
   if(!currentGym)return;
+
   const month=$("reportMonth").value||today().slice(0,7);
   const [year,monthNum]=month.split("-").map(Number);
-  
-const end=monthNum===12
-  ? `${year+1}-01-01`
-  : `${year}-${String(monthNum+1).padStart(2,"0")}-01`;
+
+  const end=monthNum===12
+    ? `${year+1}-01-01`
+    : `${year}-${String(monthNum+1).padStart(2,"0")}-01`;
 
   const {data,error}=await db.from("payment_history")
     .select("*")
@@ -510,6 +853,7 @@ const end=monthNum===12
 
   const rows=data||[];
   const total=rows.reduce((sum,p)=>sum+Number(p.amount||0),0);
+
   $("monthCollection").textContent=money(total);
 
   const names={};
@@ -544,6 +888,7 @@ db.auth.getSession().then(async({data,error})=>{
     msg("message",error.message);
     return;
   }
+
   if(data.session){
     currentUser=data.session.user;
     await startApp();
