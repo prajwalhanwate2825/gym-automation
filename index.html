@@ -935,6 +935,66 @@ $("appSection").style.display="none";
 }
 
 startAuth();
+function printReceipt(index){
+const p=payments[index];
+if(!p)return;
+
+const m=members.find(x=>Number(x.id)===Number(p.member_id));
+if(!m){alert("Member सापडला नाही.");return;}
+
+const win=window.open("","_blank");
+if(!win){alert("Pop-ups Allow करा.");return;}
+
+win.document.write(`
+<html>
+<head>
+<title>GYMFLOW Receipt</title>
+<style>
+body{font-family:Arial;padding:25px;color:#222}
+.receipt{max-width:420px;margin:auto;border:1px solid #ccc;padding:25px}
+h2{text-align:center}
+p{margin:12px 0}
+</style>
+</head>
+<body>
+<div class="receipt">
+<h2>${safe(currentGym.gym_name)}</h2>
+<h3 style="text-align:center">PAYMENT RECEIPT</h3>
+<hr>
+<p>Member: ${safe(m.member_name)}</p>
+<p>Mobile: ${safe(m.mobile||"-")}</p>
+<p>Date: ${safe(p.payment_date||"-")}</p>
+<p>Method: ${safe(p.payment_method||"-")}</p>
+<hr>
+<h2>Paid: ₹${money(p.amount)}</h2>
+<p style="text-align:center">Thank You!</p>
+<button onclick="window.print()">Save as PDF / Print</button>
+</div>
+</body>
+</html>
+`);
+win.document.close();
+}
+
+function whatsappReceipt(index){
+const p=payments[index];
+if(!p)return;
+
+const m=members.find(x=>Number(x.id)===Number(p.member_id));
+if(!m||!m.mobile){alert("Mobile number उपलब्ध नाही.");return;}
+
+const text=`Payment Receipt - ${currentGym.gym_name}
+Member: ${m.member_name}
+Amount: ₹${money(p.amount)}
+Date: ${p.payment_date}
+Method: ${p.payment_method}
+
+Thank you!`;
+
+const phone=m.mobile.replace(/\D/g,"");
+window.open("https://wa.me/91"+phone+"?text="+encodeURIComponent(text),"_blank");
+}
+  
 </script>
 </body>
 </html>
