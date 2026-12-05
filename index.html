@@ -976,7 +976,38 @@ p{margin:12px 0}
 win.document.close();
 }
 
-function whatsappReceipt(index){
+
+async function whatsappReceipt(index){
+const p=payments[index];
+if(!p)return;
+
+const m=members.find(x=>Number(x.id)===Number(p.member_id));
+if(!m){alert("Member सापडला नाही.");return;}
+
+const text=`GYMFLOW PAYMENT RECEIPT
+Gym: ${currentGym.gym_name}
+Member: ${m.member_name}
+Amount: ₹${money(p.amount)}
+Date: ${p.payment_date}
+Method: ${p.payment_method}`;
+
+if(!navigator.share){
+alert("या Browser मध्ये Share सुविधा उपलब्ध नाही. Receipt PDF Save करून WhatsApp मध्ये Attach करा.");
+return;
+}
+
+try{
+await navigator.share({
+title:"GYMFLOW Payment Receipt",
+text:text
+});
+}catch(error){
+if(error.name!=="AbortError"){
+alert("Share करता आले नाही.");
+}
+}
+}
+  
 const p=payments[index];
 if(!p)return;
 
