@@ -1056,7 +1056,59 @@ Thank you!`;
 const phone=m.mobile.replace(/\D/g,"");
 window.open("https://wa.me/91"+phone+"?text="+encodeURIComponent(text),"_blank");
 }
-  
+  (function(){
+  function showResetBox(){
+    if(document.getElementById("gymflow-reset-box")) return;
+
+    const box=document.createElement("div");
+    box.id="gymflow-reset-box";
+    box.style="position:fixed;inset:0;background:#10131c;z-index:99999;display:flex;align-items:center;justify-content:center;padding:20px;color:white;font-family:Arial";
+
+    box.innerHTML=`
+      <div style="background:#1b2130;padding:25px;border-radius:15px;width:100%;max-width:420px">
+        <h2>GYMFLOW - New Password</h2>
+        <p>नवीन Password तयार करा.</p>
+        <input id="new-pass" type="password" placeholder="New Password" style="width:100%;padding:14px;margin:10px 0">
+        <input id="confirm-pass" type="password" placeholder="Confirm Password" style="width:100%;padding:14px;margin:10px 0">
+        <button id="save-new-pass" style="padding:14px;background:#50d6a5;border:0;border-radius:8px;width:100%;font-weight:bold">Update Password</button>
+        <p id="reset-message"></p>
+      </div>
+    `;
+
+    document.body.appendChild(box);
+
+    document.getElementById("save-new-pass").onclick=async function(){
+      const p=document.getElementById("new-pass").value;
+      const c=document.getElementById("confirm-pass").value;
+      const msg=document.getElementById("reset-message");
+
+      if(p.length<6){msg.textContent="Password कमीत कमी 6 अक्षरांचा हवा.";return;}
+      if(p!==c){msg.textContent="दोन्ही Password जुळत नाहीत.";return;}
+
+      this.disabled=true;
+      msg.textContent="Password Update होत आहे...";
+
+      const {error}=await db.auth.updateUser({password:p});
+
+      if(error){
+        msg.textContent="Error: "+error.message;
+        this.disabled=false;
+      }else{
+        msg.textContent="Password यशस्वीपणे बदलला!";
+        history.replaceState(null,"",location.pathname);
+        setTimeout(()=>location.reload(),1500);
+      }
+    };
+  }
+
+  db.auth.onAuthStateChange(function(event){
+    if(event==="PASSWORD_RECOVERY") showResetBox();
+  });
+
+  if(location.hash.includes("type=recovery")){
+    setTimeout(showResetBox,1000);
+  }
+})();
 </script>
 </body>
 </html>
