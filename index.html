@@ -15,8 +15,7 @@ h3{font-size:16px;margin:0 0 10px}
 main{max-width:1100px;margin:auto;padding:15px}
 .card{background:#191e2b;border:1px solid #30394b;border-radius:12px;padding:16px;margin-bottom:15px}
 .stats{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin-bottom:15px}
-.stat{background:#202839;padding:15px;border-radius:10px;text-align:center;cursor:pointer;transition:.2s;border:2px solid transparent}
-.stat:active{transform:scale(.97)}
+.stat{background:#202839;padding:15px;border-radius:10px;text-align:center;cursor:pointer;border:2px solid transparent}
 .stat.selected{border-color:#55d6a2;background:#263b3b}
 .stat b{display:block;font-size:25px;color:#55d6a2;margin-top:8px}
 input,select,textarea{width:100%;padding:12px;margin:6px 0 12px;background:#101722;color:white;border:1px solid #39445a;border-radius:7px;font-size:15px}
@@ -33,16 +32,20 @@ button.small{padding:7px 10px;font-size:12px}
 .tabs{display:flex;gap:5px;flex-wrap:wrap;margin-bottom:15px}
 .tabs button{flex:1;min-width:100px}
 table{width:100%;border-collapse:collapse;font-size:13px}
-td,th{padding:9px;border-bottom:1px solid #39445a;text-align:left}
+td,th{padding:9px;border-bottom:1px solid #39445a;text-align:left;white-space:nowrap}
 .table-wrap{overflow-x:auto}
 #message{padding:10px;color:#ffd166}
 label{font-size:13px;color:#c7d0df}
 .notice{background:#202839;padding:12px;border-radius:8px;margin:10px 0}
+.actions{display:flex;gap:5px;flex-wrap:wrap}
 @media(max-width:600px){
 .stats{grid-template-columns:1fr 1fr}
 .row{grid-template-columns:1fr}
 header{align-items:flex-start}
 h1{font-size:21px}
+main{padding:9px}
+.card{padding:12px}
+.tabs button{min-width:90px;font-size:12px;padding:9px 7px}
 }
 </style>
 </head>
@@ -91,7 +94,7 @@ h1{font-size:21px}
 <h2 id="gymTitle">Gym Dashboard</h2>
 <div id="gymDetails" class="muted"></div>
 </div>
-<button class="secondary small" onclick="editGym()">Edit Gym</button>
+<button class="secondary small" onclick="showTab('settingsTab')">Admin Settings</button>
 </div>
 </div>
 
@@ -115,12 +118,16 @@ Pending<b id="pendingCount">0</b>
 <button onclick="resetForm();showTab('formTab')">Add Member</button>
 <button onclick="showTab('reportTab')">Reports</button>
 <button onclick="showTab('historyTab')">Payment History</button>
+<button onclick="showTab('settingsTab')">Settings</button>
 </div>
 
 <section id="membersTab" class="card">
 <h2>Members List</h2>
 <div id="filterTitle" class="muted">Showing: All Members</div>
 <input id="searchMember" placeholder="Search member name or mobile..." oninput="renderMembers()">
+<div class="actions">
+<button class="secondary small" onclick="exportMembersCSV()">Export Members CSV</button>
+</div>
 <div id="membersList"></div>
 </section>
 
@@ -192,12 +199,35 @@ Pending<b id="pendingCount">0</b>
 <input id="reportMonth" type="month" onchange="loadReport()">
 <h3 class="green">Total Collection: ₹<span id="monthCollection">0</span></h3>
 <div class="muted">निवडलेल्या महिन्यात नोंदवलेल्या Payments ची बेरीज.</div>
+<div class="actions">
+<button class="secondary small" onclick="exportPaymentsCSV()">Export Payments CSV</button>
+</div>
 <div id="reportDetails" class="table-wrap"></div>
 </section>
 
 <section id="historyTab" class="card hidden">
 <h2>Payment History</h2>
+<div class="actions">
+<button class="secondary small" onclick="exportPaymentsCSV()">Export Payments CSV</button>
+</div>
 <div id="historyList"></div>
+</section>
+
+<section id="settingsTab" class="card hidden">
+<h2>Admin Settings - Gym Profile</h2>
+<label>Gym Name</label>
+<input id="settingsGymName" placeholder="Gym Name">
+<label>Mobile Number</label>
+<input id="settingsGymMobile" placeholder="Mobile Number">
+<label>Address</label>
+<textarea id="settingsGymAddress" placeholder="Gym Address"></textarea>
+<div id="settingsMessage"></div>
+<button onclick="saveGymSettings()">Save Settings</button>
+<hr>
+<h3>Data Backup</h3>
+<p class="muted">Gym Profile, Members आणि Payment History यांचा JSON Backup डाउनलोड करा.</p>
+<button onclick="downloadBackup()">Download Full Backup</button>
+<p class="muted">Backup फाइल सुरक्षित ठिकाणी जतन करून ठेवा. हा पर्याय Supabase मधील डेटा Delete किंवा बदलत नाही.</p>
 </section>
 </section>
 
@@ -238,12 +268,13 @@ return Math.max(0,Number(m.remaining_balance ?? (Number(m.monthly_fees||0)-Numbe
 }
 
 function showTab(tab){
-["membersTab","formTab","paymentTab","reportTab","historyTab"].forEach(id=>{
+["membersTab","formTab","paymentTab","reportTab","historyTab","settingsTab"].forEach(id=>{
 $(id).classList.add("hidden");
 });
 $(tab).classList.remove("hidden");
 if(tab==="reportTab")loadReport();
 if(tab==="historyTab")loadHistory();
+if(tab==="settingsTab")fillSettings();
 }
 
 function showAuth(){
@@ -330,24 +361,36 @@ if(error){msg("gymMessage",error.message);return;}
 currentGym=data;
 await loadApp();
 }
+  
+function fillSettings(){
+if(!currentGym)return;
+$("settingsGymName").value=currentGym.gym_name||"";
+$("settingsGymMobile").value=currentGym.mobile||"";
+$("settingsGymAddress").value=currentGym.address||"";
+msg("settingsMessage","");
+}
 
-async function editGym(){
-const name=prompt("Gym Name",currentGym.gym_name||"");
-if(name===null)return;
-const mobile=prompt("Mobile Number",currentGym.mobile||"");
-if(mobile===null)return;
-const address=prompt("Address",currentGym.address||"");
-if(address===null)return;
+async function saveGymSettings(){
+if(!currentGym)return;
+const name=$("settingsGymName").value.trim();
+if(!name){msg("settingsMessage","Gym Name आवश्यक आहे.");return;}
 
 const {data,error}=await db.from("gyms").update({
-gym_name:name.trim(),
-mobile:mobile.trim(),
-address:address.trim()
-}).eq("id",currentGym.id).select("*").single();
+gym_name:name,
+mobile:$("settingsGymMobile").value.trim(),
+address:$("settingsGymAddress").value.trim()
+}).eq("id",currentGym.id).eq("owner_id",currentUser.id)
+.select("*").single();
 
-if(error){alert(error.message);return;}
+if(error){msg("settingsMessage","Save Error: "+error.message);return;}
 currentGym=data;
-await loadApp();
+$("gymTitle").textContent=currentGym.gym_name;
+$("gymDetails").textContent=(currentGym.mobile||"")+" "+(currentGym.address||"");
+msg("settingsMessage","Settings सेव्ह झाल्या.");
+}
+
+async function editGym(){
+showTab("settingsTab");
 }
 
 async function loadApp(){
@@ -459,7 +502,8 @@ return `<div class="member">
 </div>`;
 }).join("");
 }
-  async function saveMember(){
+
+async function saveMember(){
 const id=$("memberId").value;
 const name=$("memberName").value.trim();
 const fee=Number($("totalFees").value);
@@ -572,49 +616,31 @@ $("payMethod").value="Cash";
 $("payNotes").value="";
 msg("paymentMessage","");
 showTab("paymentTab");
-}
-
+              }
+  
 async function savePayment(){
-if(!paymentMemberId)return;
-
 const amount=Number($("payAmount").value);
-const date=$("payDate").value||today();
-const method=$("payMethod").value;
-const notes=$("payNotes").value.trim();
-const m=members.find(x=>Number(x.id)===Number(paymentMemberId));
-
-if(!m){msg("paymentMessage","Member सापडला नाही.");return;}
+if(!paymentMemberId){msg("paymentMessage","Member निवडलेला नाही.");return;}
 if(!Number.isFinite(amount)||amount<=0){
 msg("paymentMessage","योग्य Payment Amount टाका.");
 return;
 }
-if(amount>memberBalance(m)){
-msg("paymentMessage","Payment हा Remaining Balance पेक्षा जास्त असू शकत नाही.");
-return;
-}
-
-$("savePaymentButton").disabled=true;
-msg("paymentMessage","Payment save होत आहे...");
 
 const {error}=await db.rpc("record_member_payment",{
 p_gym_id:currentGym.id,
 p_member_id:paymentMemberId,
 p_amount:amount,
-p_payment_date:date,
-p_payment_method:method,
-p_notes:notes
+p_payment_date:$("payDate").value||today(),
+p_payment_method:$("payMethod").value,
+p_notes:$("payNotes").value.trim()
 });
 
-$("savePaymentButton").disabled=false;
+if(error){msg("paymentMessage",error.message);return;}
 
-if(error){
-msg("paymentMessage","Payment Error: "+error.message);
-return;
-}
-
-alert("Payment यशस्वीपणे सेव्ह झाला.");
+alert("Payment successfully saved!");
 paymentMemberId=null;
 await loadApp();
+await loadHistory();
 showTab("membersTab");
 }
 
@@ -626,45 +652,39 @@ showTab("membersTab");
 async function deleteMember(id){
 const m=members.find(x=>Number(x.id)===Number(id));
 if(!m)return;
-if(!confirm(m.member_name+" हा Member Delete करायचा आहे का?"))return;
 
-const {error}=await db.from("members").delete()
-.eq("id",id).eq("gym_id",currentGym.id);
+if(!confirm("हा Member आणि त्याची माहिती Delete करायची आहे का?"))return;
+
+const {error}=await db.from("members")
+.delete()
+.eq("id",id)
+.eq("gym_id",currentGym.id);
 
 if(error){alert("Delete Error: "+error.message);return;}
+
 await loadApp();
-alert("Member Delete झाला.");
+await loadHistory();
+alert("Member deleted.");
 }
 
 async function memberHistory(id){
 const m=members.find(x=>Number(x.id)===Number(id));
 if(!m)return;
 
-const {data,error}=await db.from("payment_history")
-.select("*")
-.eq("gym_id",currentGym.id)
-.eq("member_id",id)
-.order("payment_date",{ascending:false});
-
-if(error){alert("History Error: "+error.message);return;}
-if(!data||!data.length){
-alert(m.member_name+" - No payment entries.");
-return;
+$("historyTitle").textContent=m.member_name+" - Payment History";
+showTab("historyTab");
+await loadHistory(id);
 }
 
-const lines=data.map(p=>
-(p.payment_date||"-")+" | ₹"+money(p.amount)+" | "+(p.payment_method||"-")
-);
-alert(m.member_name+"\n\n"+lines.join("\n"));
-}
-
-async function loadHistory(){
-$("historyList").innerHTML="<p class='muted'>Loading...</p>";
-
-const {data,error}=await db.from("payment_history")
+async function loadHistory(memberId=null){
+let query=db.from("payment_history")
 .select("*")
 .eq("gym_id",currentGym.id)
 .order("payment_date",{ascending:false});
+
+if(memberId)query=query.eq("member_id",memberId);
+
+const {data,error}=await query;
 
 if(error){
 $("historyList").innerHTML="<p class='red'>"+safe(error.message)+"</p>";
@@ -678,96 +698,84 @@ $("historyList").innerHTML="<p class='muted'>No payment history.</p>";
 return;
 }
 
-$("historyList").innerHTML=`
-<div class="table-wrap">
-<table>
-<thead>
-<tr><th>Date</th><th>Member</th><th>Amount</th><th>Method</th><th>Notes</th></tr>
-</thead>
-<tbody>
-${payments.map(p=>{
+$("historyList").innerHTML=payments.map((p,i)=>{
 const m=members.find(x=>Number(x.id)===Number(p.member_id));
-return `<tr>
-<td>${safe(p.payment_date||"-")}</td>
-<td>${safe(m?.member_name||"Deleted Member")}</td>
-<td>₹${money(p.amount)}</td>
-<td>${safe(p.payment_method||"-")}</td>
-<td>${safe(p.notes||"-")}</td>
-</tr>`;
-}).join("")}
-</tbody>
-</table>
+return `<div class="member">
+<h3>${safe(m?.member_name||"Member")}</h3>
+<p>Amount: <b class="green">₹${money(p.amount)}</b></p>
+<p>Date: ${safe(p.payment_date||"-")}</p>
+<p>Method: ${safe(p.payment_method||"-")}</p>
+<p>Notes: ${safe(p.notes||"-")}</p>
+<button class="small" onclick="printReceipt(${i})">Print Receipt</button>
 </div>`;
-}
-
+}).join("");
+  }
+  
 async function loadReport(){
-if(!currentGym)return;
+const month=$("reportMonth").value;
+if(!month)return;
 
-const month=$("reportMonth").value||today().slice(0,7);
 const start=month+"-01";
-const end=new Date(Number(month.slice(0,4)),Number(month.slice(5,7)),0)
-.toISOString().slice(0,10);
-
-$("reportDetails").innerHTML="<p class='muted'>Loading...</p>";
+const next=new Date(Number(month.slice(0,4)),Number(month.slice(5,7)),1);
+const end=next.getFullYear()+"-"+String(next.getMonth()+1).padStart(2,"0")+"-01";
 
 const {data,error}=await db.from("payment_history")
 .select("*")
 .eq("gym_id",currentGym.id)
 .gte("payment_date",start)
-.lte("payment_date",end)
+.lt("payment_date",end)
 .order("payment_date",{ascending:false});
 
-if(error){
-$("reportDetails").innerHTML="<p class='red'>"+safe(error.message)+"</p>";
-return;
-}
+if(error){msg("reportMessage",error.message);return;}
 
 const rows=data||[];
 const total=rows.reduce((sum,p)=>sum+Number(p.amount||0),0);
-$("monthCollection").textContent=money(total);
+
+$("reportTotal").textContent="₹"+money(total);
 
 if(!rows.length){
-$("reportDetails").innerHTML="<p class='muted'>या महिन्यात Payment नाही.</p>";
+$("reportList").innerHTML="<p class='muted'>या महिन्यात Payment नाही.</p>";
 return;
 }
 
-$("reportDetails").innerHTML=`
-<table>
-<thead><tr><th>Date</th><th>Member</th><th>Amount</th><th>Method</th></tr></thead>
-<tbody>
-${rows.map(p=>{
+$("reportList").innerHTML=rows.map(p=>{
 const m=members.find(x=>Number(x.id)===Number(p.member_id));
-return `<tr>
-<td>${safe(p.payment_date||"-")}</td>
-<td>${safe(m?.member_name||"Deleted Member")}</td>
-<td>₹${money(p.amount)}</td>
-<td>${safe(p.payment_method||"-")}</td>
-</tr>`;
-}).join("")}
-</tbody>
-</table>`;
+return `<div class="member">
+<h3>${safe(m?.member_name||"Member")}</h3>
+<p>Amount: ₹${money(p.amount)}</p>
+<p>Date: ${safe(p.payment_date||"-")}</p>
+<p>Method: ${safe(p.payment_method||"-")}</p>
+</div>`;
+}).join("");
 }
 
 async function renewMember(id){
 const m=members.find(x=>Number(x.id)===Number(id));
 if(!m)return;
 
-const fee=Number(m.monthly_fees||0);
-if(!confirm(m.member_name+" यांचा "+m.plan_months+" महिन्यांचा Plan पुन्हा सुरू करायचा आहे का?"))return;
+if(!confirm(m.member_name+" यांचे Membership Renew करायचे आहे का?"))return;
 
-const joined=today();
+const months=Number(prompt("किती महिन्यांसाठी Renew करायचे?",String(m.plan_months||1)));
+if(!Number.isFinite(months)||months<=0)return;
+
+const start=m.expiry_date&&m.expiry_date>=today()
+?new Date(new Date(m.expiry_date+"T12:00:00").getTime()+86400000).toISOString().slice(0,10)
+:today();
+
 const {error}=await db.from("members").update({
-joined_at:joined,
-expiry_date:expiryDate(joined,m.plan_months||1),
+plan_months:months,
+joined_at:start,
+expiry_date:expiryDate(start,months),
 payment_amount:0,
-remaining_balance:fee,
-payment_status:fee>0?"PENDING":"PAID",
-payment_date:joined
-}).eq("id",m.id).eq("gym_id",currentGym.id);
+remaining_balance:Number(m.monthly_fees||0),
+payment_status:"PENDING",
+payment_date:null
+}).eq("id",id).eq("gym_id",currentGym.id);
 
 if(error){alert("Renew Error: "+error.message);return;}
+
 await loadApp();
-alert("Member Plan Renew झाला.");
+alert("Membership Renew झाले.");
 }
 
 function whatsapp(id){
@@ -775,34 +783,153 @@ const m=members.find(x=>Number(x.id)===Number(id));
 if(!m||!m.mobile){alert("Mobile number उपलब्ध नाही.");return;}
 
 const balance=memberBalance(m);
-if(balance<=0){alert("या Member चे Payment पूर्ण आहे.");return;}
+const message=`Hello ${m.member_name}, your gym fee pending amount is ₹${money(balance)}. Please pay your fees. Thank you - ${currentGym.gym_name}`;
 
 const phone=m.mobile.replace(/\D/g,"");
-const text="नमस्कार "+m.member_name+", तुमच्या Gym Fees ची बाकी रक्कम ₹"+money(balance)+" आहे. कृपया Payment करा. धन्यवाद.";
-window.open("https://wa.me/91"+phone+"?text="+encodeURIComponent(text),"_blank");
+window.open("https://wa.me/91"+phone+"?text="+encodeURIComponent(message),"_blank");
 }
 
-function startAuth(){
-db.auth.getSession().then(({data,error})=>{
-if(error){msg("message",error.message);return;}
-if(data.session){
-currentUser=data.session.user;
-startApp();
-}else{
-showAuth();
+function csvCell(value){
+let s=String(value??"");
+if(/^[=+\-@]/.test(s))s="'"+s;
+return '"'+s.replace(/"/g,'""')+'"';
 }
+
+function downloadFile(filename,content,type){
+const blob=new Blob([content],{type:type});
+const url=URL.createObjectURL(blob);
+const a=document.createElement("a");
+a.href=url;
+a.download=filename;
+document.body.appendChild(a);
+a.click();
+a.remove();
+URL.revokeObjectURL(url);
+}
+
+function exportMembersCSV(){
+const headers=["Name","Mobile","Address","Plan Months","Join Date","Expiry Date","Total Fees","Paid","Remaining","Status"];
+const rows=members.map(m=>[
+m.member_name,m.mobile,m.address,m.plan_months,
+m.joined_at,m.expiry_date,m.monthly_fees,
+m.payment_amount,memberBalance(m),m.payment_status
+]);
+
+const csv="\uFEFF"+[headers,...rows].map(r=>r.map(csvCell).join(",")).join("\r\n");
+downloadFile("GYMFLOW-Members.csv",csv,"text/csv;charset=utf-8");
+}
+
+async function exportPaymentsCSV(){
+if(!payments.length)await loadHistory();
+
+const headers=["Member Name","Amount","Date","Method","Notes"];
+const rows=payments.map(p=>{
+const m=members.find(x=>Number(x.id)===Number(p.member_id));
+return [m?.member_name||"Member",p.amount,p.payment_date,p.payment_method,p.notes];
 });
 
-db.auth.onAuthStateChange((_event,session)=>{
+const csv="\uFEFF"+[headers,...rows].map(r=>r.map(csvCell).join(",")).join("\r\n");
+downloadFile("GYMFLOW-Payments.csv",csv,"text/csv;charset=utf-8");
+}
+
+async function downloadBackup(){
+const {data:gym,error:gymError}=await db.from("gyms")
+.select("*").eq("id",currentGym.id).single();
+
+if(gymError){alert(gymError.message);return;}
+
+const {data:memberData,error:memberError}=await db.from("members")
+.select("*").eq("gym_id",currentGym.id);
+
+if(memberError){alert(memberError.message);return;}
+
+const {data:paymentData,error:paymentError}=await db.from("payment_history")
+.select("*").eq("gym_id",currentGym.id);
+
+if(paymentError){alert(paymentError.message);return;}
+
+const backup={
+app:"GYMFLOW",
+backup_date:new Date().toISOString(),
+gym:gym,
+members:memberData||[],
+payment_history:paymentData||[]
+};
+
+downloadFile(
+"GYMFLOW-Backup.json",
+JSON.stringify(backup,null,2),
+"application/json"
+);
+
+alert("Backup Download झाले.");
+}
+
+function printReceipt(index){
+const p=payments[index];
+if(!p)return;
+
+const m=members.find(x=>Number(x.id)===Number(p.member_id));
+if(!m){alert("Member सापडला नाही.");return;}
+
+const win=window.open("","_blank");
+if(!win){alert("Receipt साठी Pop-ups Allow करा.");return;}
+
+win.document.write(`
+<html>
+<head>
+<title>GYMFLOW Payment Receipt</title>
+<style>
+body{font-family:Arial;padding:25px;color:#222}
+.receipt{max-width:420px;margin:auto;border:1px solid #ccc;padding:25px}
+h2{text-align:center}
+hr{border:0;border-top:1px dashed #999;margin:20px 0}
+p{margin:12px 0}
+button{padding:10px 20px}
+</style>
+</head>
+<body>
+<div class="receipt">
+<h2>${safe(currentGym.gym_name)}</h2>
+<p style="text-align:center">PAYMENT RECEIPT</p>
+<hr>
+<p><b>Member:</b> ${safe(m.member_name)}</p>
+<p><b>Mobile:</b> ${safe(m.mobile||"-")}</p>
+<p><b>Receipt Date:</b> ${safe(p.payment_date||"-")}</p>
+<p><b>Payment Method:</b> ${safe(p.payment_method||"-")}</p>
+<p><b>Notes:</b> ${safe(p.notes||"-")}</p>
+<hr>
+<h2>Paid Amount: ₹${money(p.amount)}</h2>
+<p style="text-align:center">Thank you!</p>
+</div>
+<script>window.onload=function(){window.print();}<\/script>
+</body>
+</html>
+`);
+win.document.close();
+}
+
+async function startAuth(){
+const {data}=await db.auth.getSession();
+
+if(data?.session){
+currentUser=data.session.user;
+await startApp();
+}else{
+$("authSection").style.display="block";
+$("gymSection").style.display="none";
+$("appSection").style.display="none";
+}
+
+db.auth.onAuthStateChange(async(event,session)=>{
 if(session){
 currentUser=session.user;
-startApp();
 }else{
 currentUser=null;
 currentGym=null;
-members=[];
-payments=[];
-showAuth();
+$("authSection").style.display="block";
+$("gymSection").style.display="none";
+$("appSection").style.display="none";
 }
 });
 }
