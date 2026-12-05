@@ -15,7 +15,9 @@ h3{font-size:16px;margin:0 0 10px}
 main{max-width:1100px;margin:auto;padding:15px}
 .card{background:#191e2b;border:1px solid #30394b;border-radius:12px;padding:16px;margin-bottom:15px}
 .stats{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin-bottom:15px}
-.stat{background:#202839;padding:15px;border-radius:10px;text-align:center}
+.stat{background:#202839;padding:15px;border-radius:10px;text-align:center;cursor:pointer;transition:.2s;border:2px solid transparent}
+.stat:active{transform:scale(.97)}
+.stat.selected{border-color:#55d6a2;background:#263b3b}
 .stat b{display:block;font-size:25px;color:#55d6a2;margin-top:8px}
 input,select,textarea{width:100%;padding:12px;margin:6px 0 12px;background:#101722;color:white;border:1px solid #39445a;border-radius:7px;font-size:15px}
 button{padding:11px 15px;border:0;border-radius:7px;background:#55d6a2;color:#10131c;font-weight:bold;margin:4px 3px 4px 0;cursor:pointer}
@@ -94,10 +96,18 @@ h1{font-size:21px}
     </div>
 
     <div class="stats">
-      <div class="stat">Total Members<b id="totalCount">0</b></div>
-      <div class="stat">Active<b id="activeCount">0</b></div>
-      <div class="stat">Expired<b id="expiredCount">0</b></div>
-      <div class="stat">Pending<b id="pendingCount">0</b></div>
+      <div class="stat selected" id="statAll" onclick="filterMembers('ALL')">
+        Total Members<b id="totalCount">0</b>
+      </div>
+      <div class="stat" id="statActive" onclick="filterMembers('ACTIVE')">
+        Active<b id="activeCount">0</b>
+      </div>
+      <div class="stat" id="statExpired" onclick="filterMembers('EXPIRED')">
+        Expired<b id="expiredCount">0</b>
+      </div>
+      <div class="stat" id="statPending" onclick="filterMembers('PENDING')">
+        Pending<b id="pendingCount">0</b>
+      </div>
     </div>
 
     <div class="tabs">
@@ -109,6 +119,7 @@ h1{font-size:21px}
 
     <section id="membersTab" class="card">
       <h2>Members List</h2>
+      <div id="filterTitle" class="muted">Showing: All Members</div>
       <input id="searchMember" placeholder="Search member name or mobile..." oninput="renderMembers()">
       <div id="membersList"></div>
     </section>
@@ -159,10 +170,8 @@ h1{font-size:21px}
       <button class="secondary" onclick="resetForm();showTab('membersTab')">Cancel</button>
     </section>
 
-    <!-- NEW PAYMENT FORM -->
     <section id="paymentTab" class="card hidden">
       <h2>Add Member Payment</h2>
-
       <div class="notice">
         <h3 id="paymentMemberName">Member Name</h3>
         <p>Total Fees: ₹<b id="paymentTotal">0</b></p>
@@ -219,6 +228,7 @@ let currentGym = null;
 let members = [];
 let payments = [];
 let paymentMemberId = null;
+let memberFilter = "ALL";
 
 const $ = id => document.getElementById(id);
 
@@ -311,6 +321,7 @@ async function logout(){
   currentGym=null;
   members=[];
   payments=[];
+  memberFilter="ALL";
   showAuth();
 }
 
@@ -420,23 +431,68 @@ function expiryDate(start,months){
 }
 
 function isExpired(m){
-  return m.expiry_date<today();
+  return !!m.expiry_date && m.expiry_date<today();
+}
+
+function isPending(m){
+  return Number(m.remaining_balance||0)>0;
 }
 
 function updateStats(){
   $("totalCount").textContent=members.length;
   $("activeCount").textContent=members.filter(m=>!isExpired(m)).length;
   $("expiredCount").textContent=members.filter(isExpired).length;
-  $("pendingCount").textContent=members.filter(m=>Number(m.remaining_balance||0)>0).length;
+  $("pendingCount").textContent=members.filter(isPending).length;
+}
+
+function filterMembers(type){
+  memberFilter=type;
+
+  $("statAll").classList.toggle("selected",type==="ALL");
+  $("statActive").classList.toggle("selected",type==="ACTIVE");
+  $("statExpired").classList.toggle("selected",type==="EXPIRED");
+  $("statPending").classList.toggle("selected",type==="PENDING");
+
+  const titles={
+    ALL:"Showing: All Members",
+    ACTIVE:"Showing: Active Members",
+    EXPIRED:"Showing: Expired Members",
+    PENDING:"Showing: Pending Payment Members"
+  };
+
+  $("filterTitle").textContent=titles[type]||titles.ALL;
+  $("searchMember").value="";
+
+  showTab("membersTab");
+  renderMembers();
+
+  $("membersTab").scrollIntoView({
+    behavior:"smooth",
+    block:"start"
+  });
 }
 
 function renderMembers(){
-  const q=$("searchMember").value.toLowerCase();
+  const q=$("searchMember").value.toLowerCase().trim();
 
-  const list=members.filter(m=>
-    (m.member_name||"").toLowerCase().includes(q)||
-    (m.mobile||"").includes(q)
-  );
+  const list=members.filter(m=>{
+    const name=(m.member_name||"").toLowerCase();
+    const mobile=(m.mobile||"").toLowerCase();
+
+    const matchesSearch=name.includes(q)||mobile.includes(q);
+
+    let matchesFilter=true;
+
+    if(memberFilter==="ACTIVE"){
+      matchesFilter=!isExpired(m);
+    }else if(memberFilter==="EXPIRED"){
+      matchesFilter=isExpired(m);
+    }else if(memberFilter==="PENDING"){
+      matchesFilter=isPending(m);
+    }
+
+    return matchesSearch&&matchesFilter;
+  });
 
   if(!list.length){
     $("membersList").innerHTML="<p class='muted'>No members found.</p>";
@@ -589,8 +645,6 @@ async function saveMember(){
   showTab("membersTab");
 }
 
-/* NEW PAYMENT FORM FUNCTIONS */
-
 function recordPayment(id){
   const m=members.find(x=>x.id===id);
   if(!m)return;
@@ -613,7 +667,7 @@ function recordPayment(id){
   $("paymentRemaining").textContent=money(balance);
 
   $("payAmount").value="";
-  $("payMethod").value="Cash";
+   $("payMethod").value="Cash";
   $("payDate").value=today();
   $("payNotes").value="";
   msg("paymentMessage","");
